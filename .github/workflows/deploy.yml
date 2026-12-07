@@ -25,6 +25,11 @@ jobs:
         run: |
           python3 scripts/refresh_map_snapshot.py || echo "Live refresh unavailable; publishing the last verified snapshot."
           test -s output/map/data/all-roles.json
+      - name: Verify and normalize homepage metadata
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_fix_homepage_metadata.py'
+          python3 scripts/fix_homepage_metadata.py --apply
+          python3 scripts/fix_homepage_metadata.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
