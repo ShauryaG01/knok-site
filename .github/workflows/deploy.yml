@@ -31,6 +31,10 @@ jobs:
           python3 scripts/fix_homepage_metadata.py --apply
           python3 scripts/fix_homepage_metadata.py
       - uses: actions/configure-pages@v5
+      - name: Recover blog publication dates from publisher records
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_fix_blog_dates.py'
+          python3 scripts/fix_blog_dates.py --apply
       - uses: actions/upload-pages-artifact@v3
         with:
           path: output
