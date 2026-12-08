@@ -4,8 +4,9 @@
 Two channels (matches the proven Flash pipeline, corrected for knok):
   - IndexNow  → Bing + Yandex (one POST, whole batch). Needs a key file
                 served at the site root; this script creates it in output/.
-  - Google Indexing API → Google direct, one POST per URL, 200/day quota.
-                Needs GOOGLE_INDEXING_KEY_JSON (service-account JSON string).
+  - Google Indexing API → reviewed single-job or livestream pages ONLY.
+                Requires data/google_indexing_eligible.json plus credentials.
+                Blog guides and unreviewed URLs are excluded before auth.
 
 Differences from Flash's publish.py, on purpose:
   - knok URLs are real files ("/collection/foo.html"), not "/cat/slug/" dirs.
@@ -34,6 +35,7 @@ import sys
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
+from urllib.parse import urlsplit
 from datetime import datetime, timezone
 
 from pathlib import Path
@@ -49,6 +51,31 @@ SUBMIT_LOG = DATA_DIR / "indexing_submit_log.json"
 DOMAIN = "https://knok.work"          # canonical prefix (scheme + host)
 HOST = "knok.work"                    # bare host for the IndexNow body
 GOOGLE_DAILY_QUOTA = 200
+GOOGLE_ELIGIBILITY_FILE = DATA_DIR / "google_indexing_eligible.json"
+
+
+def is_site_url(url: str) -> bool:
+    parsed = urlsplit(url)
+    return (parsed.scheme == "https" and parsed.netloc == HOST
+            and not parsed.fragment and not parsed.query)
+
+
+def google_eligible_urls(urls: list[str]) -> list[str]:
+    """Fail closed: schema on a guide is not proof of Google API eligibility.
+
+    A reviewed manifest maps exact URLs to job_posting or livestream. Blog
+    guides are never eligible. No manifest is shipped: current inventory is
+    guides/lists, not dedicated job-posting or livestream pages.
+    """
+    try:
+        reviewed = json.loads(GOOGLE_ELIGIBILITY_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(reviewed, dict):
+        return []
+    return [url for url in dict.fromkeys(urls)
+            if is_site_url(url) and not urlsplit(url).path.startswith("/blog/")
+            and reviewed.get(url) in ("job_posting", "livestream")]
 
 
 # ── IndexNow (Bing + Yandex) ────────────────────────────────────────────────
@@ -77,6 +104,9 @@ def submit_indexnow(urls: list[str], *, dry_run: bool = False) -> int:
     """POST the whole batch to the shared IndexNow endpoint (Bing/Yandex)."""
     if not urls:
         return 0
+    if dry_run:
+        print(f"[dry-run] IndexNow: would submit {len(urls)} URLs; no key or output files written")
+        return 0
     key = _indexnow_key()
     key_path = setup_indexnow_key_file(key)
     payload = {
@@ -85,10 +115,6 @@ def submit_indexnow(urls: list[str], *, dry_run: bool = False) -> int:
         "keyLocation": f"{DOMAIN}/{key}.txt",
         "urlList": urls,
     }
-    if dry_run:
-        print(f"[dry-run] IndexNow: would submit {len(urls)} URLs "
-              f"(key file {key_path}, keyLocation {payload['keyLocation']})")
-        return 0
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         "https://api.indexnow.org/indexnow",
@@ -115,6 +141,12 @@ def submit_indexnow(urls: list[str], *, dry_run: bool = False) -> int:
 
 def submit_google(urls: list[str], *, dry_run: bool = False) -> int:
     """One POST per URL to the Google Indexing API (URL_UPDATED), 200/day."""
+    if not urls:
+        return 0
+    eligible = google_eligible_urls(urls)
+    print(f"Google Indexing API: {len(eligible)} reviewed eligible URLs; "
+          f"{len(urls) - len(eligible)} excluded (guides/lists/unreviewed).")
+    urls = eligible
     if not urls:
         return 0
     key_json = os.environ.get("GOOGLE_INDEXING_KEY_JSON", "").strip()
@@ -235,7 +267,7 @@ def main() -> int:
         return 0
 
     # All URLs must be absolute https://knok.work/... — guard against relative.
-    bad = [u for u in urls if not u.startswith(DOMAIN)]
+    bad = [u for u in urls if not is_site_url(u)]
     if bad:
         sys.exit(f"error: {len(bad)} URLs not under {DOMAIN}, e.g. {bad[0]}")
 
@@ -245,13 +277,20 @@ def main() -> int:
     if len(urls) > 8:
         print(f"  … +{len(urls) - 8} more")
 
+    confirmed = set()
     if not args.google_only:
-        submit_indexnow(urls, dry_run=args.dry_run)
+        if submit_indexnow(urls, dry_run=args.dry_run) == len(urls):
+            confirmed.update(urls)
     if not args.indexnow_only:
-        submit_google(urls, dry_run=args.dry_run)
+        eligible = google_eligible_urls(urls)[:GOOGLE_DAILY_QUOTA]
+        submitted = submit_google(urls, dry_run=args.dry_run)
+        # Partial success is not a per-URL receipt; leave it retryable rather
+        # than declaring failed/excluded URLs submitted.
+        if eligible and submitted == len(eligible):
+            confirmed.update(eligible)
 
-    if not args.dry_run:
-        _save_submit_log(log, urls, datetime.now(UTC).isoformat(timespec="seconds"))
+    if not args.dry_run and confirmed:
+        _save_submit_log(log, sorted(confirmed), datetime.now(UTC).isoformat(timespec="seconds"))
     return 0
 
 
