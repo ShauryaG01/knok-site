@@ -20,5 +20,13 @@ class DatesTests(unittest.TestCase):
     def test_explicit_revision(self):
         out=normalize('<script type="application/ld+json">{"@type":"Article"}</script>','2026-07-08','2026-12-07')
         self.assertEqual(json.loads(LD.search(out)[2])['dateModified'],'2026-12-07')
+    def test_default_methodology_is_not_evidence_or_update(self):
+        text='<p>Article paragraph stays intact.</p><div class="methodology reveal"><p>Hiring stages reflect publicly listed career pages, candidate reports, and roles currently indexed at this company in knok&#39;s scan. Open-role counts are live from our job pipeline. Updated 2026-12-08.</p><ul class=\'eeat-sources__list\'><li>Company career pages and public job boards</li><li><a href="https://example.com/source">Actual source</a></li></ul></div>'
+        out=normalize(text)
+        self.assertIn('<p>Article paragraph stays intact.</p>',out)
+        self.assertNotIn('Updated 2026-12-08',out)
+        self.assertNotIn('Open-role counts are live',out)
+        self.assertIn('Actual source',out)
+        self.assertEqual(out,normalize(out))
 
 if __name__=='__main__': unittest.main()

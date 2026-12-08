@@ -51,6 +51,20 @@ def normalize(html,published='',modified=''):
         return s[:-6]+''.join('<span class="sep">·</span><span>'+v+'</span>' for v in labels)+'</div>'
     html=re.sub(r'<div class="hero-badge">.*?</div>',badge,html,flags=re.S)
     html=re.sub(r'<div class="byline">.*?</div>',byline,html,flags=re.S)
+    def methodology(match):
+        block=match[0]
+        # These exact legacy paragraphs were template defaults, not an evidence
+        # ledger. Keep substantive article prose and actual linked sources intact.
+        block=re.sub(r'<p>Hiring stages reflect publicly listed career pages, candidate reports,.*?</p>',
+                     '<p>Hiring advice is general preparation guidance unless a specific employer source is linked. Indexed listings are a snapshot, not a guarantee that a vacancy remains open. Check the original posting.</p>',block,flags=re.S)
+        block=re.sub(r'<p>Question lists and frameworks are curated by .*?</p>',
+                     '<p>Questions and answer frameworks are preparation suggestions, not verified candidate reports or a confirmed interview sequence. Consult the employer and the linked sources for role-specific requirements.</p>',block,flags=re.S)
+        block=re.sub(r'\b(?:Updated|Reviewed) \d{4}-\d{2}-\d{2}\. ?','',block)
+        for claim in ['Public interview guides (Exponent, company blogs)','STAR/CIRCLES frameworks, standard PM/eng practice','India-specific hiring patterns from recruiter interviews','Company career pages and public job boards','knok live role index']:
+            block=block.replace('<li>'+claim+'</li>','')
+        block=re.sub(r"<ul class='eeat-sources__list'>\s*</ul>",'',block)
+        return block
+    html=re.sub(r'<div class="methodology reveal">.*?</div>',methodology,html,flags=re.S)
     return html
 
 def run(root,apply=False):
