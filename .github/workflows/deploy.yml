@@ -35,6 +35,10 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p 'test_fix_blog_dates.py'
           python3 scripts/fix_blog_dates.py --apply
+      - name: Quarantine reviewed placeholder-company pages
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_quarantine_placeholders.py'
+          python3 scripts/quarantine_placeholders.py --apply
       - uses: actions/upload-pages-artifact@v3
         with:
           path: output
